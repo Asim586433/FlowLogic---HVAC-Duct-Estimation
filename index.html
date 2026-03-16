@@ -1,0 +1,1475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FlowLogic - HVAC Duct Estimation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.29/jspdf.plugin.autotable.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        * { font-family: 'Inter', sans-serif; }
+        .transition-all { transition: all 0.3s ease; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <!-- App Container -->
+    <div id="app" class="min-h-screen"></div>
+
+    <script>
+        // ==================== DATA LAYER ====================
+        const AppData = {
+            currentUser: null,
+            currentPage: 'login',
+            projects: [],
+            materials: [],
+            fittings: [],
+            laborFactors: [],
+            currentProject: null,
+            calculationResult: null,
+            users: [
+                {
+                    id: '1',
+                    email: 'admin@flowlogic.com',
+                    password: 'admin123',
+                    firstName: 'System',
+                    lastName: 'Admin',
+                    role: 'admin',
+                    company: 'FlowLogic'
+                },
+                {
+                    id: '2',
+                    email: 'estimator@metromechanical.com',
+                    password: 'estimator123',
+                    firstName: 'John',
+                    lastName: 'Smith',
+                    role: 'estimator',
+                    company: 'Metro Mechanical'
+                }
+            ],
+            companies: [
+                { id: '1', name: 'Metro Mechanical', address: '123 Industrial Blvd, Dallas, TX' }
+            ]
+        };
+
+        // Initialize with dummy data
+        function initializeDummyData() {
+            // Materials
+            AppData.materials = [
+                { id: '1', name: 'Galvanized Steel', baseCost: 1.25, density: 2.5 },
+                { id: '2', name: 'Stainless Steel 304', baseCost: 3.50, density: 2.7 },
+                { id: '3', name: 'Aluminum', baseCost: 2.80, density: 1.5 }
+            ];
+
+            // Fittings
+            AppData.fittings = [
+                { id: '1', type: '90° Elbow', category: 'elbow', materialMultiplier: 1.15, laborMultiplier: 1.20 },
+                { id: '2', type: '45° Elbow', category: 'elbow', materialMultiplier: 1.10, laborMultiplier: 1.15 },
+                { id: '3', type: 'Transition', category: 'transition', materialMultiplier: 1.25, laborMultiplier: 1.30 },
+                { id: '4', type: 'Equal Tee', category: 'tee', materialMultiplier: 1.30, laborMultiplier: 1.35 },
+                { id: '5', type: 'Volume Damper', category: 'damper', materialMultiplier: 1.40, laborMultiplier: 1.50 }
+            ];
+
+            // Labor Factors (Calculation Rules)
+            AppData.laborFactors = [
+                { name: 'base_labor_rate', value: 85, description: 'Hourly labor rate' },
+                { name: 'rectangular_material_factor', value: 1.2, description: 'Rectangular duct factor' },
+                { name: 'round_material_factor', value: 1.0, description: 'Round duct factor' },
+                { name: 'fabrication_time_per_section', value: 0.5, description: 'Hours per section' },
+                { name: 'overhead_percentage', value: 15, description: 'Overhead %' },
+                { name: 'profit_margin_percentage', value: 20, description: 'Profit margin %' },
+                { name: 'height_factor_multiplier', value: 0.1, description: 'Height adjustment' }
+            ];
+
+            // Sample Projects
+            AppData.projects = [
+                {
+                    id: '1',
+                    name: 'City Hospital HVAC Upgrade',
+                    client: 'City Hospital',
+                    location: 'Dallas, TX',
+                    estimator: 'John Smith',
+                    date: '2024-01-15',
+                    notes: 'Complete HVAC system upgrade - Phase 1',
+                    status: 'active',
+                    items: [
+                        { type: 'rectangular', width: 24, height: 12, length: 20, quantity: 5, materialId: '1', gauge: 22, height: 15, congestion: 1.2 },
+                        { type: 'rectangular', width: 36, height: 18, length: 15, quantity: 3, materialId: '1', gauge: 20, height: 12, congestion: 1.1 },
+                        { type: 'round', diameter: 12, length: 25, quantity: 4, materialId: '1', gauge: 24, height: 10, congestion: 1.0 }
+                    ],
+                    fittings: [
+                        { fittingId: '1', quantity: 8, sizeRef: '24x12' },
+                        { fittingId: '3', quantity: 4, sizeRef: '24x12 to 12"' }
+                    ],
+                    totals: {
+                        materialCost: 12500,
+                        fabricationCost: 8500,
+                        laborCost: 6200,
+                        overhead: 4080,
+                        profit: 6256,
+                        grandTotal: 37536
+                    }
+                },
+                {
+                    id: '2',
+                    name: 'Office Tower Renovation',
+                    client: 'Commercial Properties Inc',
+                    location: 'Plano, TX',
+                    estimator: 'John Smith',
+                    date: '2024-02-01',
+                    notes: 'Floors 5-8 HVAC replacement',
+                    status: 'draft',
+                    items: [
+                        { type: 'rectangular', width: 30, height: 12, length: 18, quantity: 8, materialId: '1', gauge: 22, height: 20, congestion: 1.3 }
+                    ],
+                    fittings: [],
+                    totals: null
+                }
+            ];
+
+            // Calculate totals for projects without them
+            AppData.projects.forEach(project => {
+                if (!project.totals) {
+                    project.totals = calculateProjectTotals(project);
+                }
+            });
+        }
+
+        // ==================== CALCULATION ENGINE ====================
+        function calculateProjectTotals(project) {
+            let totalMaterial = 0;
+            let totalLabor = 0;
+            let totalFabrication = 0;
+            
+            // Get factors
+            const factors = {};
+            AppData.laborFactors.forEach(f => factors[f.name] = f.value);
+
+            // Calculate duct items
+            project.items.forEach(item => {
+                // Surface area calculation
+                let surfaceArea = 0;
+                if (item.type === 'rectangular') {
+                    surfaceArea = 2 * (item.width + item.height) * item.length / 144;
+                } else {
+                    surfaceArea = Math.PI * item.diameter * item.length / 144;
+                }
+
+                // Material cost
+                const material = AppData.materials.find(m => m.id === item.materialId);
+                const materialWeight = surfaceArea * (material?.density || 2.5);
+                const ductFactor = item.type === 'rectangular' 
+                    ? factors.rectangular_material_factor 
+                    : factors.round_material_factor;
+                
+                const materialCost = materialWeight * (material?.baseCost || 1.25) * ductFactor * item.quantity;
+                
+                // Labor cost
+                const baseLaborHours = factors.fabrication_time_per_section * item.quantity;
+                const heightFactor = 1 + (item.height / 10) * factors.height_factor_multiplier;
+                const totalLaborHours = baseLaborHours * heightFactor * (item.congestion || 1);
+                const laborCost = totalLaborHours * factors.base_labor_rate;
+                
+                // Fabrication cost
+                const fabricationCost = baseLaborHours * factors.base_labor_rate * 0.7;
+
+                totalMaterial += materialCost;
+                totalLabor += laborCost;
+                totalFabrication += fabricationCost;
+            });
+
+            // Calculate fittings
+            project.fittings.forEach(fitting => {
+                const fittingData = AppData.fittings.find(f => f.id === fitting.fittingId);
+                if (fittingData) {
+                    const baseMaterialCost = 50 * fittingData.materialMultiplier * fitting.quantity;
+                    const baseLaborHours = 0.5 * fittingData.laborMultiplier * fitting.quantity;
+                    const laborCost = baseLaborHours * factors.base_labor_rate;
+                    
+                    totalMaterial += baseMaterialCost;
+                    totalLabor += laborCost;
+                    totalFabrication += baseLaborHours * factors.base_labor_rate * 0.7;
+                }
+            });
+
+            // Overhead and profit
+            const totalDirect = totalMaterial + totalLabor + totalFabrication;
+            const overhead = totalDirect * (factors.overhead_percentage / 100);
+            const profit = (totalDirect + overhead) * (factors.profit_margin_percentage / 100);
+            const grandTotal = totalDirect + overhead + profit;
+
+            return {
+                materialCost: Math.round(totalMaterial * 100) / 100,
+                fabricationCost: Math.round(totalFabrication * 100) / 100,
+                laborCost: Math.round(totalLabor * 100) / 100,
+                overhead: Math.round(overhead * 100) / 100,
+                profit: Math.round(profit * 100) / 100,
+                grandTotal: Math.round(grandTotal * 100) / 100
+            };
+        }
+
+        // ==================== AUTHENTICATION ====================
+        function login(email, password) {
+            const user = AppData.users.find(u => u.email === email && u.password === password);
+            if (user) {
+                AppData.currentUser = { ...user };
+                delete AppData.currentUser.password;
+                AppData.currentPage = 'dashboard';
+                renderApp();
+                return true;
+            }
+            return false;
+        }
+
+        function logout() {
+            AppData.currentUser = null;
+            AppData.currentPage = 'login';
+            renderApp();
+        }
+
+        function register(userData) {
+            const newUser = {
+                id: (AppData.users.length + 1).toString(),
+                ...userData,
+                role: 'company_user'
+            };
+            AppData.users.push(newUser);
+            return login(userData.email, userData.password);
+        }
+
+        // ==================== PROJECT CRUD ====================
+        function createProject(projectData) {
+            const newProject = {
+                id: (AppData.projects.length + 1).toString(),
+                ...projectData,
+                date: new Date().toISOString().split('T')[0],
+                status: 'draft',
+                items: projectData.items || [],
+                fittings: projectData.fittings || [],
+                totals: null
+            };
+            AppData.projects.push(newProject);
+            return newProject;
+        }
+
+        function updateProject(id, projectData) {
+            const index = AppData.projects.findIndex(p => p.id === id);
+            if (index !== -1) {
+                AppData.projects[index] = { ...AppData.projects[index], ...projectData };
+                // Recalculate totals
+                AppData.projects[index].totals = calculateProjectTotals(AppData.projects[index]);
+                return AppData.projects[index];
+            }
+            return null;
+        }
+
+        function duplicateProject(id) {
+            const project = AppData.projects.find(p => p.id === id);
+            if (project) {
+                const newProject = {
+                    ...project,
+                    id: (AppData.projects.length + 1).toString(),
+                    name: `${project.name} (Copy)`,
+                    status: 'draft'
+                };
+                AppData.projects.push(newProject);
+                return newProject;
+            }
+            return null;
+        }
+
+        // ==================== REPORT GENERATION ====================
+        function generatePDF(project) {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            
+            // Title
+            doc.setFontSize(20);
+            doc.setTextColor(37, 99, 235);
+            doc.text('FlowLogic', 14, 22);
+            doc.setFontSize(16);
+            doc.setTextColor(0, 0, 0);
+            doc.text('HVAC Ductwork Estimate Report', 14, 32);
+            
+            // Project Info
+            doc.setFontSize(12);
+            doc.text(`Project: ${project.name}`, 14, 45);
+            doc.text(`Client: ${project.client}`, 14, 52);
+            doc.text(`Location: ${project.location}`, 14, 59);
+            doc.text(`Date: ${project.date}`, 14, 66);
+            doc.text(`Estimator: ${project.estimator}`, 14, 73);
+            
+            // Items Table
+            const tableData = project.items.map(item => [
+                item.type,
+                item.type === 'rectangular' ? `${item.width}x${item.height}"` : `${item.diameter}"`,
+                item.length,
+                item.quantity,
+                '$' + (item.materialCost || 0).toFixed(2),
+                '$' + (item.laborCost || 0).toFixed(2)
+            ]);
+
+            doc.autoTable({
+                startY: 85,
+                head: [['Type', 'Size', 'Length', 'Qty', 'Material', 'Labor']],
+                body: tableData,
+                theme: 'striped',
+                headStyles: { fillColor: [37, 99, 235] }
+            });
+
+            // Totals
+            const finalY = doc.lastAutoTable.finalY + 10;
+            const totals = project.totals || calculateProjectTotals(project);
+            
+            doc.autoTable({
+                startY: finalY,
+                body: [
+                    ['Material Cost', `$${totals.materialCost.toFixed(2)}`],
+                    ['Fabrication Cost', `$${totals.fabricationCost.toFixed(2)}`],
+                    ['Labor Cost', `$${totals.laborCost.toFixed(2)}`],
+                    ['Overhead', `$${totals.overhead.toFixed(2)}`],
+                    ['Profit', `$${totals.profit.toFixed(2)}`],
+                    ['GRAND TOTAL', `$${totals.grandTotal.toFixed(2)}`],
+                ],
+                theme: 'plain',
+                styles: { fontSize: 11 },
+                columnStyles: { 0: { fontStyle: 'bold' } }
+            });
+
+            doc.save(`FlowLogic_${project.name.replace(/\s+/g, '_')}.pdf`);
+        }
+
+        function generateCSV(project) {
+            const totals = project.totals || calculateProjectTotals(project);
+            const rows = [
+                ['Item Type', 'Size', 'Length', 'Quantity', 'Material Cost', 'Labor Cost'],
+                ...project.items.map(item => [
+                    item.type,
+                    item.type === 'rectangular' ? `${item.width}x${item.height}"` : `${item.diameter}"`,
+                    item.length,
+                    item.quantity,
+                    item.materialCost || 0,
+                    item.laborCost || 0
+                ]),
+                [],
+                ['SUMMARY'],
+                ['Material Cost', '', '', '', totals.materialCost],
+                ['Fabrication Cost', '', '', '', totals.fabricationCost],
+                ['Labor Cost', '', '', '', totals.laborCost],
+                ['Overhead', '', '', '', totals.overhead],
+                ['Profit', '', '', '', totals.profit],
+                ['GRAND TOTAL', '', '', '', totals.grandTotal]
+            ];
+
+            const csv = rows.map(row => row.join(',')).join('\n');
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `FlowLogic_${project.name.replace(/\s+/g, '_')}.csv`;
+            a.click();
+        }
+
+        // ==================== RENDERING ENGINE ====================
+        function renderApp() {
+            const app = document.getElementById('app');
+            if (!AppData.currentUser) {
+                app.innerHTML = renderLogin();
+            } else {
+                switch(AppData.currentPage) {
+                    case 'dashboard':
+                        app.innerHTML = renderDashboard();
+                        break;
+                    case 'projects':
+                        app.innerHTML = renderProjectList();
+                        break;
+                    case 'create-estimate':
+                        app.innerHTML = renderCreateEstimate();
+                        break;
+                    case 'estimate-details':
+                        app.innerHTML = renderEstimateDetails();
+                        break;
+                    case 'reports':
+                        app.innerHTML = renderReports();
+                        break;
+                    case 'admin':
+                        app.innerHTML = renderAdmin();
+                        break;
+                    default:
+                        app.innerHTML = renderDashboard();
+                }
+            }
+            attachEventListeners();
+        }
+
+        // ==================== PAGE RENDERERS ====================
+        function renderLogin() {
+            return `
+                <div class="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-600 to-blue-800 py-12 px-4 sm:px-6 lg:px-8">
+                    <div class="max-w-md w-full space-y-8 bg-white p-10 rounded-2xl shadow-2xl">
+                        <div>
+                            <div class="flex justify-center">
+                                <i class="fas fa-wind text-6xl text-blue-600"></i>
+                            </div>
+                            <h2 class="mt-6 text-center text-3xl font-extrabold text-gray-900">
+                                FlowLogic
+                            </h2>
+                            <p class="mt-2 text-center text-sm text-gray-600">
+                                HVAC Ductwork Estimation Platform
+                            </p>
+                        </div>
+                        <form class="mt-8 space-y-6" onsubmit="event.preventDefault(); handleLogin()">
+                            <div class="rounded-md shadow-sm -space-y-px">
+                                <div>
+                                    <input id="email" name="email" type="email" required 
+                                           class="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-t-md focus:outline-none focus:ring-blue-500 focus:border-blue-500 focus:z-10 sm:text-sm" 
+                                           placeholder="Email address">
+                                </div>
+                                <div>
+                                    <input id="password" name="password" type="password" required 
+                                           class="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-b-md focus:outline-none focus:ring-blue-500 focus:border-blue-500 focus:z-10 sm:text-sm" 
+                                           placeholder="Password">
+                                </div>
+                            </div>
+
+                            <div class="flex items-center justify-between">
+                                <div class="text-sm">
+                                    <a href="#" onclick="showRegister()" class="font-medium text-blue-600 hover:text-blue-500">
+                                        Don't have an account?
+                                    </a>
+                                </div>
+                                <div class="text-sm">
+                                    <a href="#" onclick="alert('Password reset would be sent to email')" class="font-medium text-blue-600 hover:text-blue-500">
+                                        Forgot password?
+                                    </a>
+                                </div>
+                            </div>
+
+                            <div>
+                                <button type="submit" 
+                                        class="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
+                                    Sign in
+                                </button>
+                            </div>
+
+                            <div class="text-sm text-gray-600 text-center">
+                                <p>Demo credentials:</p>
+                                <p class="font-mono text-xs">admin@flowlogic.com / admin123</p>
+                                <p class="font-mono text-xs">estimator@metromechanical.com / estimator123</p>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderDashboard() {
+            const activeProjects = AppData.projects.filter(p => p.status === 'active').length;
+            const totalValue = AppData.projects.reduce((sum, p) => sum + (p.totals?.grandTotal || 0), 0);
+            const recentProjects = AppData.projects.slice(0, 5);
+
+            return `
+                <div class="min-h-screen bg-gray-50">
+                    ${renderNavbar()}
+                    <div class="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+                        <div class="px-4 py-6 sm:px-0">
+                            <div class="flex justify-between items-center mb-8">
+                                <h1 class="text-3xl font-bold text-gray-900">
+                                    Welcome back, ${AppData.currentUser.firstName}!
+                                </h1>
+                                <button onclick="navigateTo('create-estimate')" 
+                                        class="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700">
+                                    <i class="fas fa-plus mr-2"></i>
+                                    New Estimate
+                                </button>
+                            </div>
+
+                            <!-- Stats -->
+                            <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4 mb-8">
+                                ${renderStatCard('Active Projects', activeProjects, 'fa-diagram-project', '+12%')}
+                                ${renderStatCard('Total Estimates', AppData.projects.length, 'fa-file-lines', '+8%')}
+                                ${renderStatCard('Total Value', '$' + totalValue.toLocaleString(), 'fa-dollar-sign', '+23%')}
+                                ${renderStatCard('Team Members', '8', 'fa-users', '+2')}
+                            </div>
+
+                            <!-- Charts -->
+                            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+                                <div class="lg:col-span-2 bg-white shadow rounded-lg p-6">
+                                    <h2 class="text-lg font-medium text-gray-900 mb-4">Monthly Estimate Trends</h2>
+                                    <canvas id="trendChart" height="200"></canvas>
+                                </div>
+                                <div class="bg-white shadow rounded-lg p-6">
+                                    <h2 class="text-lg font-medium text-gray-900 mb-4">Cost Breakdown</h2>
+                                    <canvas id="costChart" height="200"></canvas>
+                                </div>
+                            </div>
+
+                            <!-- Recent Projects -->
+                            <div class="bg-white shadow rounded-lg">
+                                <div class="px-6 py-5 border-b border-gray-200">
+                                    <h3 class="text-lg font-medium text-gray-900">Recent Projects</h3>
+                                </div>
+                                <div class="divide-y divide-gray-200">
+                                    ${recentProjects.map(project => `
+                                        <div class="px-6 py-4">
+                                            <div class="flex items-center justify-between">
+                                                <div>
+                                                    <a href="#" onclick="viewProject('${project.id}')" class="text-sm font-medium text-blue-600 hover:text-blue-900">
+                                                        ${project.name}
+                                                    </a>
+                                                    <p class="text-sm text-gray-500">
+                                                        ${project.client} • ${project.location}
+                                                    </p>
+                                                </div>
+                                                <div class="text-sm text-gray-900">
+                                                    $${project.totals?.grandTotal?.toLocaleString() || 'In Progress'}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderStatCard(title, value, icon, change) {
+            return `
+                <div class="bg-white overflow-hidden shadow rounded-lg">
+                    <div class="p-5">
+                        <div class="flex items-center">
+                            <div class="flex-shrink-0">
+                                <i class="fas ${icon} text-2xl text-gray-400"></i>
+                            </div>
+                            <div class="ml-5 w-0 flex-1">
+                                <dl>
+                                    <dt class="text-sm font-medium text-gray-500 truncate">${title}</dt>
+                                    <dd class="text-lg font-medium text-gray-900">${value}</dd>
+                                </dl>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-gray-50 px-5 py-3">
+                        <div class="text-sm">
+                            <span class="text-green-600">${change}</span>
+                            <span class="text-gray-500"> from last month</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderNavbar() {
+            return `
+                <nav class="bg-white shadow-lg">
+                    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                        <div class="flex justify-between h-16">
+                            <div class="flex">
+                                <div class="flex-shrink-0 flex items-center">
+                                    <i class="fas fa-wind text-2xl text-blue-600 mr-2"></i>
+                                    <span class="font-bold text-xl text-gray-800">FlowLogic</span>
+                                </div>
+                                <div class="hidden sm:ml-6 sm:flex sm:space-x-8">
+                                    ${renderNavLink('Dashboard', 'dashboard', 'fa-chart-pie')}
+                                    ${renderNavLink('Projects', 'projects', 'fa-folder')}
+                                    ${renderNavLink('Reports', 'reports', 'fa-file-alt')}
+                                    ${AppData.currentUser.role === 'admin' ? renderNavLink('Admin', 'admin', 'fa-gear') : ''}
+                                </div>
+                            </div>
+                            <div class="flex items-center">
+                                <div class="ml-3 relative">
+                                    <div class="flex items-center space-x-3">
+                                        <span class="text-sm text-gray-700">${AppData.currentUser.firstName} ${AppData.currentUser.lastName}</span>
+                                        <button onclick="logout()" class="text-gray-500 hover:text-gray-700">
+                                            <i class="fas fa-sign-out-alt"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </nav>
+            `;
+        }
+
+        function renderNavLink(label, page, icon) {
+            const active = AppData.currentPage === page;
+            return `
+                <a href="#" onclick="navigateTo('${page}')" 
+                   class="inline-flex items-center px-1 pt-1 text-sm font-medium ${active ? 'text-blue-600 border-b-2 border-blue-600' : 'text-gray-500 hover:text-gray-700'}">
+                    <i class="fas ${icon} mr-2"></i>
+                    ${label}
+                </a>
+            `;
+        }
+
+        function renderProjectList() {
+            return `
+                <div class="min-h-screen bg-gray-50">
+                    ${renderNavbar()}
+                    <div class="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+                        <div class="px-4 py-6 sm:px-0">
+                            <div class="flex justify-between items-center mb-6">
+                                <h1 class="text-3xl font-bold text-gray-900">Projects</h1>
+                                <button onclick="navigateTo('create-estimate')" 
+                                        class="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700">
+                                    <i class="fas fa-plus mr-2"></i>
+                                    New Project
+                                </button>
+                            </div>
+
+                            <div class="bg-white shadow overflow-hidden sm:rounded-md">
+                                <ul class="divide-y divide-gray-200">
+                                    ${AppData.projects.map(project => `
+                                        <li>
+                                            <div class="px-6 py-4 hover:bg-gray-50">
+                                                <div class="flex items-center justify-between">
+                                                    <div class="flex-1">
+                                                        <div class="flex items-center">
+                                                            <div class="flex-shrink-0">
+                                                                <i class="fas fa-building text-gray-400"></i>
+                                                            </div>
+                                                            <div class="ml-4">
+                                                                <div class="text-sm font-medium text-gray-900">
+                                                                    ${project.name}
+                                                                </div>
+                                                                <div class="text-sm text-gray-500">
+                                                                    ${project.client} • ${project.location}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <div class="ml-4 flex-shrink-0 flex space-x-2">
+                                                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${project.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">
+                                                            ${project.status}
+                                                        </span>
+                                                        <button onclick="viewProject('${project.id}')" class="text-blue-600 hover:text-blue-900">
+                                                            <i class="fas fa-eye"></i>
+                                                        </button>
+                                                        <button onclick="duplicateProject('${project.id}')" class="text-gray-600 hover:text-gray-900">
+                                                            <i class="fas fa-copy"></i>
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </li>
+                                    `).join('')}
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderCreateEstimate() {
+            const project = AppData.currentProject || { items: [], fittings: [] };
+            return `
+                <div class="min-h-screen bg-gray-50">
+                    ${renderNavbar()}
+                    <div class="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+                        <div class="px-4 py-6 sm:px-0">
+                            <div class="flex justify-between items-center mb-6">
+                                <h1 class="text-3xl font-bold text-gray-900">
+                                    ${project.id ? 'Edit Estimate' : 'Create New Estimate'}
+                                </h1>
+                                <div class="space-x-3">
+                                    <button onclick="calculateEstimate()" 
+                                            class="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-green-600 hover:bg-green-700">
+                                        <i class="fas fa-calculator mr-2"></i>
+                                        Calculate
+                                    </button>
+                                    <button onclick="saveEstimate()" 
+                                            class="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700">
+                                        <i class="fas fa-save mr-2"></i>
+                                        Save
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="space-y-6">
+                                <!-- Project Details -->
+                                <div class="bg-white shadow rounded-lg p-6">
+                                    <h2 class="text-lg font-medium text-gray-900 mb-4">Project Details</h2>
+                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                        <div>
+                                            <label class="block text-sm font-medium text-gray-700">Project Name</label>
+                                            <input type="text" id="projectName" value="${project.name || ''}" 
+                                                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                                        </div>
+                                        <div>
+                                            <label class="block text-sm font-medium text-gray-700">Client Name</label>
+                                            <input type="text" id="clientName" value="${project.client || ''}" 
+                                                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                                        </div>
+                                        <div>
+                                            <label class="block text-sm font-medium text-gray-700">Location</label>
+                                            <input type="text" id="location" value="${project.location || ''}" 
+                                                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                                        </div>
+                                        <div>
+                                            <label class="block text-sm font-medium text-gray-700">Estimator Name</label>
+                                            <input type="text" id="estimatorName" value="${project.estimator || AppData.currentUser.firstName + ' ' + AppData.currentUser.lastName}" 
+                                                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                                        </div>
+                                        <div class="md:col-span-2">
+                                            <label class="block text-sm font-medium text-gray-700">Notes</label>
+                                            <textarea id="notes" rows="3" 
+                                                      class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">${project.notes || ''}</textarea>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Duct Items -->
+                                <div class="bg-white shadow rounded-lg p-6">
+                                    <div class="flex justify-between items-center mb-4">
+                                        <h2 class="text-lg font-medium text-gray-900">Duct Items</h2>
+                                        <button onclick="addDuctItem()" 
+                                                class="inline-flex items-center px-3 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700">
+                                            <i class="fas fa-plus mr-2"></i>
+                                            Add Duct
+                                        </button>
+                                    </div>
+                                    <div id="ductItemsContainer" class="space-y-4">
+                                        ${renderDuctItems(project.items)}
+                                    </div>
+                                </div>
+
+                                <!-- Fittings -->
+                                <div class="bg-white shadow rounded-lg p-6">
+                                    <div class="flex justify-between items-center mb-4">
+                                        <h2 class="text-lg font-medium text-gray-900">Fittings</h2>
+                                        <button onclick="addFitting()" 
+                                                class="inline-flex items-center px-3 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700">
+                                            <i class="fas fa-plus mr-2"></i>
+                                            Add Fitting
+                                        </button>
+                                    </div>
+                                    <div id="fittingsContainer" class="space-y-4">
+                                        ${renderFittings(project.fittings)}
+                                    </div>
+                                </div>
+
+                                <!-- Calculation Results -->
+                                ${AppData.calculationResult ? renderCalculationResults() : ''}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderDuctItems(items) {
+            if (!items || items.length === 0) {
+                items = [{
+                    type: 'rectangular',
+                    width: 24,
+                    height: 12,
+                    length: 20,
+                    quantity: 1,
+                    materialId: '1',
+                    gauge: 22,
+                    height: 10,
+                    congestion: 1
+                }];
+            }
+
+            return items.map((item, index) => `
+                <div class="border rounded-lg p-4 relative">
+                    <button onclick="removeDuctItem(${index})" class="absolute top-2 right-2 text-red-600 hover:text-red-800">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Duct Type</label>
+                            <select onchange="updateDuctType(${index}, this.value)" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                                <option value="rectangular" ${item.type === 'rectangular' ? 'selected' : ''}>Rectangular</option>
+                                <option value="round" ${item.type === 'round' ? 'selected' : ''}>Round</option>
+                            </select>
+                        </div>
+                        ${item.type === 'rectangular' ? `
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">Width (in)</label>
+                                <input type="number" id="item_width_${index}" value="${item.width}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">Height (in)</label>
+                                <input type="number" id="item_height_${index}" value="${item.height}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                            </div>
+                        ` : `
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">Diameter (in)</label>
+                                <input type="number" id="item_diameter_${index}" value="${item.diameter || 12}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                            </div>
+                        `}
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Length (ft)</label>
+                            <input type="number" id="item_length_${index}" value="${item.length}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Quantity</label>
+                            <input type="number" id="item_quantity_${index}" value="${item.quantity}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Material</label>
+                            <select id="item_material_${index}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                                ${AppData.materials.map(m => `<option value="${m.id}" ${item.materialId === m.id ? 'selected' : ''}>${m.name}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Gauge</label>
+                            <input type="number" id="item_gauge_${index}" value="${item.gauge}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Height (ft)</label>
+                            <input type="number" id="item_height_install_${index}" value="${item.height}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Congestion</label>
+                            <input type="number" step="0.1" id="item_congestion_${index}" value="${item.congestion}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function renderFittings(fittings) {
+            if (!fittings || fittings.length === 0) return '<p class="text-gray-500 text-sm">No fittings added</p>';
+            
+            return fittings.map((fitting, index) => `
+                <div class="border rounded-lg p-4 relative">
+                    <button onclick="removeFitting(${index})" class="absolute top-2 right-2 text-red-600 hover:text-red-800">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Fitting Type</label>
+                            <select id="fitting_type_${index}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                                ${AppData.fittings.map(f => `<option value="${f.id}" ${fitting.fittingId === f.id ? 'selected' : ''}>${f.type}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Quantity</label>
+                            <input type="number" id="fitting_qty_${index}" value="${fitting.quantity}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Size Reference</label>
+                            <input type="text" id="fitting_size_${index}" value="${fitting.sizeRef || ''}" placeholder="e.g., 24x12" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function renderCalculationResults() {
+            const result = AppData.calculationResult;
+            return `
+                <div class="bg-white shadow rounded-lg p-6">
+                    <h2 class="text-lg font-medium text-gray-900 mb-4">Estimate Summary</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-sm text-gray-500">Material Cost</p>
+                            <p class="text-2xl font-bold text-gray-900">$${result.materialCost.toLocaleString()}</p>
+                        </div>
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-sm text-gray-500">Fabrication Cost</p>
+                            <p class="text-2xl font-bold text-gray-900">$${result.fabricationCost.toLocaleString()}</p>
+                        </div>
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-sm text-gray-500">Labor Cost</p>
+                            <p class="text-2xl font-bold text-gray-900">$${result.laborCost.toLocaleString()}</p>
+                        </div>
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-sm text-gray-500">Total Direct</p>
+                            <p class="text-2xl font-bold text-gray-900">$${(result.materialCost + result.fabricationCost + result.laborCost).toLocaleString()}</p>
+                        </div>
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-sm text-gray-500">Overhead</p>
+                            <p class="text-2xl font-bold text-gray-900">$${result.overhead.toLocaleString()}</p>
+                        </div>
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-sm text-gray-500">Profit</p>
+                            <p class="text-2xl font-bold text-gray-900">$${result.profit.toLocaleString()}</p>
+                        </div>
+                        <div class="bg-blue-50 p-4 rounded-lg col-span-2">
+                            <p class="text-sm text-blue-600">Grand Total</p>
+                            <p class="text-3xl font-bold text-blue-900">$${result.grandTotal.toLocaleString()}</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderEstimateDetails() {
+            const project = AppData.currentProject;
+            if (!project) return '<div>Project not found</div>';
+
+            return `
+                <div class="min-h-screen bg-gray-50">
+                    ${renderNavbar()}
+                    <div class="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+                        <div class="px-4 py-6 sm:px-0">
+                            <div class="flex justify-between items-center mb-6">
+                                <h1 class="text-3xl font-bold text-gray-900">${project.name}</h1>
+                                <div class="space-x-3">
+                                    <button onclick="editProject('${project.id}')" 
+                                            class="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
+                                        <i class="fas fa-edit mr-2"></i>
+                                        Edit
+                                    </button>
+                                    <button onclick="generateReportPDF('${project.id}')" 
+                                            class="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700">
+                                        <i class="fas fa-file-pdf mr-2"></i>
+                                        PDF Report
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="bg-white shadow overflow-hidden sm:rounded-lg">
+                                <div class="px-4 py-5 sm:px-6">
+                                    <h3 class="text-lg leading-6 font-medium text-gray-900">Project Information</h3>
+                                </div>
+                                <div class="border-t border-gray-200 px-4 py-5 sm:p-0">
+                                    <dl class="sm:divide-y sm:divide-gray-200">
+                                        <div class="py-3 sm:py-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-6">
+                                            <dt class="text-sm font-medium text-gray-500">Client</dt>
+                                            <dd class="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">${project.client}</dd>
+                                        </div>
+                                        <div class="py-3 sm:py-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-6">
+                                            <dt class="text-sm font-medium text-gray-500">Location</dt>
+                                            <dd class="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">${project.location}</dd>
+                                        </div>
+                                        <div class="py-3 sm:py-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-6">
+                                            <dt class="text-sm font-medium text-gray-500">Estimator</dt>
+                                            <dd class="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">${project.estimator}</dd>
+                                        </div>
+                                        <div class="py-3 sm:py-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-6">
+                                            <dt class="text-sm font-medium text-gray-500">Date</dt>
+                                            <dd class="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">${project.date}</dd>
+                                        </div>
+                                        <div class="py-3 sm:py-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-6">
+                                            <dt class="text-sm font-medium text-gray-500">Status</dt>
+                                            <dd class="mt-1 text-sm sm:mt-0 sm:col-span-2">
+                                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${project.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">
+                                                    ${project.status}
+                                                </span>
+                                            </dd>
+                                        </div>
+                                        <div class="py-3 sm:py-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-6">
+                                            <dt class="text-sm font-medium text-gray-500">Notes</dt>
+                                            <dd class="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">${project.notes || 'No notes'}</dd>
+                                        </div>
+                                    </dl>
+                                </div>
+                            </div>
+
+                            <!-- Duct Items Table -->
+                            <div class="mt-8">
+                                <h2 class="text-lg font-medium text-gray-900 mb-4">Duct Items</h2>
+                                <div class="bg-white shadow overflow-hidden sm:rounded-lg">
+                                    <table class="min-w-full divide-y divide-gray-200">
+                                        <thead class="bg-gray-50">
+                                            <tr>
+                                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Type</th>
+                                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Size</th>
+                                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Length</th>
+                                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Qty</th>
+                                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Material</th>
+                                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Gauge</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="bg-white divide-y divide-gray-200">
+                                            ${project.items.map(item => `
+                                                <tr>
+                                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 capitalize">${item.type}</td>
+                                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                                        ${item.type === 'rectangular' ? `${item.width}" x ${item.height}"` : `${item.diameter}"`}
+                                                    </td>
+                                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.length}'</td>
+                                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.quantity}</td>
+                                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                                        ${AppData.materials.find(m => m.id === item.materialId)?.name || 'N/A'}
+                                                    </td>
+                                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.gauge}</td>
+                                                </tr>
+                                            `).join('')}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- Cost Summary -->
+                            <div class="mt-8">
+                                <h2 class="text-lg font-medium text-gray-900 mb-4">Cost Summary</h2>
+                                <div class="bg-white shadow overflow-hidden sm:rounded-lg p-6">
+                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                        <div>
+                                            <div class="space-y-3">
+                                                <div class="flex justify-between">
+                                                    <span class="text-gray-600">Material Cost:</span>
+                                                    <span class="font-medium">$${project.totals.materialCost.toFixed(2)}</span>
+                                                </div>
+                                                <div class="flex justify-between">
+                                                    <span class="text-gray-600">Fabrication Cost:</span>
+                                                    <span class="font-medium">$${project.totals.fabricationCost.toFixed(2)}</span>
+                                                </div>
+                                                <div class="flex justify-between">
+                                                    <span class="text-gray-600">Labor Cost:</span>
+                                                    <span class="font-medium">$${project.totals.laborCost.toFixed(2)}</span>
+                                                </div>
+                                                <div class="flex justify-between border-t border-dashed pt-3">
+                                                    <span class="text-gray-800 font-medium">Subtotal:</span>
+                                                    <span class="font-bold">$${(project.totals.materialCost + project.totals.fabricationCost + project.totals.laborCost).toFixed(2)}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <div class="space-y-3">
+                                                <div class="flex justify-between">
+                                                    <span class="text-gray-600">Overhead (15%):</span>
+                                                    <span class="font-medium">$${project.totals.overhead.toFixed(2)}</span>
+                                                </div>
+                                                <div class="flex justify-between">
+                                                    <span class="text-gray-600">Profit (20%):</span>
+                                                    <span class="font-medium">$${project.totals.profit.toFixed(2)}</span>
+                                                </div>
+                                                <div class="flex justify-between border-t pt-3">
+                                                    <span class="text-lg font-bold text-blue-600">GRAND TOTAL:</span>
+                                                    <span class="text-lg font-bold text-blue-600">$${project.totals.grandTotal.toFixed(2)}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderReports() {
+            return `
+                <div class="min-h-screen bg-gray-50">
+                    ${renderNavbar()}
+                    <div class="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+                        <div class="px-4 py-6 sm:px-0">
+                            <h1 class="text-3xl font-bold text-gray-900 mb-6">Reports</h1>
+                            
+                            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                ${AppData.projects.map(project => `
+                                    <div class="bg-white shadow rounded-lg p-6">
+                                        <div class="flex items-center justify-between mb-4">
+                                            <h3 class="text-lg font-medium text-gray-900">${project.name}</h3>
+                                            <span class="px-2 py-1 text-xs font-semibold rounded-full ${project.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">
+                                                ${project.status}
+                                            </span>
+                                        </div>
+                                        <p class="text-sm text-gray-500 mb-2">${project.client}</p>
+                                        <p class="text-sm text-gray-500 mb-4">${project.location}</p>
+                                        <div class="flex justify-between items-center">
+                                            <span class="text-lg font-bold text-blue-600">
+                                                $${(project.totals?.grandTotal || 0).toLocaleString()}
+                                            </span>
+                                            <div class="space-x-2">
+                                                <button onclick="generateReportPDF('${project.id}')" class="text-blue-600 hover:text-blue-800">
+                                                    <i class="fas fa-file-pdf"></i>
+                                                </button>
+                                                <button onclick="generateReportCSV('${project.id}')" class="text-green-600 hover:text-green-800">
+                                                    <i class="fas fa-file-csv"></i>
+                                                </button>
+                                                <button onclick="viewProject('${project.id}')" class="text-gray-600 hover:text-gray-800">
+                                                    <i class="fas fa-eye"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderAdmin() {
+            if (AppData.currentUser.role !== 'admin') {
+                return '<div>Access denied</div>';
+            }
+
+            return `
+                <div class="min-h-screen bg-gray-50">
+                    ${renderNavbar()}
+                    <div class="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+                        <div class="px-4 py-6 sm:px-0">
+                            <h1 class="text-3xl font-bold text-gray-900 mb-6">Admin Settings</h1>
+                            
+                            <!-- Materials Management -->
+                            <div class="bg-white shadow rounded-lg p-6 mb-6">
+                                <h2 class="text-lg font-medium text-gray-900 mb-4">Material Types</h2>
+                                <table class="min-w-full divide-y divide-gray-200">
+                                    <thead>
+                                        <tr>
+                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Name</th>
+                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Base Cost/lb</th>
+                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Density</th>
+                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${AppData.materials.map(material => `
+                                            <tr>
+                                                <td class="px-6 py-4">${material.name}</td>
+                                                <td class="px-6 py-4">$${material.baseCost}</td>
+                                                <td class="px-6 py-4">${material.density} lbs/sqft</td>
+                                                <td class="px-6 py-4">
+                                                    <button class="text-blue-600 hover:text-blue-800 mr-2">
+                                                        <i class="fas fa-edit"></i>
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        `).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <!-- Labor Factors -->
+                            <div class="bg-white shadow rounded-lg p-6 mb-6">
+                                <h2 class="text-lg font-medium text-gray-900 mb-4">Calculation Rules</h2>
+                                <table class="min-w-full divide-y divide-gray-200">
+                                    <thead>
+                                        <tr>
+                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Factor</th>
+                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Value</th>
+                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Description</th>
+                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${AppData.laborFactors.map(factor => `
+                                            <tr>
+                                                <td class="px-6 py-4">${factor.name.replace(/_/g, ' ')}</td>
+                                                <td class="px-6 py-4">${factor.value}</td>
+                                                <td class="px-6 py-4">${factor.description}</td>
+                                                <td class="px-6 py-4">
+                                                    <button class="text-blue-600 hover:text-blue-800 mr-2">
+                                                        <i class="fas fa-edit"></i>
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        `).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <!-- Users Management -->
+                            <div class="bg-white shadow rounded-lg p-6">
+                                <h2 class="text-lg font-medium text-gray-900 mb-4">Users</h2>
+                                <table class="min-w-full divide-y divide-gray-200">
+                                    <thead>
+                                        <tr>
+                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Name</th>
+                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Email</th>
+                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Role</th>
+                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Company</th>
+                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${AppData.users.map(user => `
+                                            <tr>
+                                                <td class="px-6 py-4">${user.firstName} ${user.lastName}</td>
+                                                <td class="px-6 py-4">${user.email}</td>
+                                                <td class="px-6 py-4 capitalize">${user.role}</td>
+                                                <td class="px-6 py-4">${user.company || 'N/A'}</td>
+                                                <td class="px-6 py-4">
+                                                    <button class="text-red-600 hover:text-red-800">
+                                                        <i class="fas fa-ban"></i>
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        `).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // ==================== EVENT HANDLERS ====================
+        window.handleLogin = function() {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            
+            if (login(email, password)) {
+                showNotification('Login successful!', 'success');
+            } else {
+                showNotification('Invalid credentials', 'error');
+            }
+        };
+
+        window.showRegister = function() {
+            AppData.currentPage = 'register';
+            renderApp();
+        };
+
+        window.navigateTo = function(page) {
+            AppData.currentPage = page;
+            AppData.currentProject = null;
+            AppData.calculationResult = null;
+            renderApp();
+            
+            // Initialize charts if on dashboard
+            if (page === 'dashboard') {
+                setTimeout(() => {
+                    initDashboardCharts();
+                }, 100);
+            }
+        };
+
+        window.viewProject = function(projectId) {
+            AppData.currentProject = AppData.projects.find(p => p.id === projectId);
+            AppData.currentPage = 'estimate-details';
+            renderApp();
+        };
+
+        window.editProject = function(projectId) {
+            AppData.currentProject = AppData.projects.find(p => p.id === projectId);
+            AppData.currentPage = 'create-estimate';
+            renderApp();
+        };
+
+        window.duplicateProject = function(projectId) {
+            const newProject = duplicateProject(projectId);
+            if (newProject) {
+                showNotification('Project duplicated successfully', 'success');
+                AppData.currentProject = newProject;
+                AppData.currentPage = 'create-estimate';
+                renderApp();
+            }
+        };
+
+        window.addDuctItem = function() {
+            if (!AppData.currentProject) {
+                AppData.currentProject = { items: [], fittings: [] };
+            }
+            AppData.currentProject.items.push({
+                type: 'rectangular',
+                width: 24,
+                height: 12,
+                length: 20,
+                quantity: 1,
+                materialId: '1',
+                gauge: 22,
+                height: 10,
+                congestion: 1
+            });
+            renderApp();
+        };
+
+        window.removeDuctItem = function(index) {
+            if (AppData.currentProject && AppData.currentProject.items) {
+                AppData.currentProject.items.splice(index, 1);
+                renderApp();
+            }
+        };
+
+        window.addFitting = function() {
+            if (!AppData.currentProject) {
+                AppData.currentProject = { items: [], fittings: [] };
+            }
+            AppData.currentProject.fittings.push({
+                fittingId: '1',
+                quantity: 1,
+                sizeRef: ''
+            });
+            renderApp();
+        };
+
+        window.removeFitting = function(index) {
+            if (AppData.currentProject && AppData.currentProject.fittings) {
+                AppData.currentProject.fittings.splice(index, 1);
+                renderApp();
+            }
+        };
+
+        window.updateDuctType = function(index, type) {
+            if (AppData.currentProject && AppData.currentProject.items) {
+                AppData.currentProject.items[index].type = type;
+                renderApp();
+            }
+        };
+
+        window.calculateEstimate = function() {
+            // Gather form data
+            const project = {
+                name: document.getElementById('projectName')?.value || 'New Project',
+                client: document.getElementById('clientName')?.value || '',
+                location: document.getElementById('location')?.value || '',
+                estimator: document.getElementById('estimatorName')?.value || AppData.currentUser.firstName + ' ' + AppData.currentUser.lastName,
+                notes: document.getElementById('notes')?.value || '',
+                items: [],
+                fittings: []
+            };
+
+            // Get duct items
+            const itemCount = document.querySelectorAll('[id^="item_width_"]').length;
+            for (let i = 0; i < itemCount; i++) {
+                const type = document.querySelector(`select[onchange*="updateDuctType(${i}"]`)?.value || 'rectangular';
+                const item = {
+                    type: type,
+                    length: parseFloat(document.getElementById(`item_length_${i}`)?.value) || 20,
+                    quantity: parseFloat(document.getElementById(`item_quantity_${i}`)?.value) || 1,
+                    materialId: document.getElementById(`item_material_${i}`)?.value || '1',
+                    gauge: parseFloat(document.getElementById(`item_gauge_${i}`)?.value) || 22,
+                    height: parseFloat(document.getElementById(`item_height_install_${i}`)?.value) || 10,
+                    congestion: parseFloat(document.getElementById(`item_congestion_${i}`)?.value) || 1
+                };
+
+                if (type === 'rectangular') {
+                    item.width = parseFloat(document.getElementById(`item_width_${i}`)?.value) || 24;
+                    item.height = parseFloat(document.getElementById(`item_height_${i}`)?.value) || 12;
+                } else {
+                    item.diameter = parseFloat(document.getElementById(`item_diameter_${i}`)?.value) || 12;
+                }
+
+                project.items.push(item);
+            }
+
+            // Get fittings
+            const fittingCount = document.querySelectorAll('[id^="fitting_type_"]').length;
+            for (let i = 0; i < fittingCount; i++) {
+                project.fittings.push({
+                    fittingId: document.getElementById(`fitting_type_${i}`)?.value || '1',
+                    quantity: parseFloat(document.getElementById(`fitting_qty_${i}`)?.value) || 1,
+                    sizeRef: document.getElementById(`fitting_size_${i}`)?.value || ''
+                });
+            }
+
+            // Calculate
+            AppData.currentProject = project;
+            AppData.calculationResult = calculateProjectTotals(project);
+            renderApp();
+        };
+
+        window.saveEstimate = function() {
+            if (!AppData.currentProject) {
+                calculateEstimate();
+            }
+
+            if (AppData.currentProject) {
+                if (AppData.currentProject.id) {
+                    // Update existing
+                    updateProject(AppData.currentProject.id, {
+                        ...AppData.currentProject,
+                        totals: AppData.calculationResult
+                    });
+                    showNotification('Project updated successfully', 'success');
+                } else {
+                    // Create new
+                    const newProject = createProject({
+                        ...AppData.currentProject,
+                        totals: AppData.calculationResult
+                    });
+                    showNotification('Project created successfully', 'success');
+                    AppData.currentProject = newProject;
+                }
+                AppData.currentPage = 'projects';
+                renderApp();
+            }
+        };
+
+        window.generateReportPDF = function(projectId) {
+            const project = AppData.projects.find(p => p.id === projectId);
+            if (project) {
+                generatePDF(project);
+            }
+        };
+
+        window.generateReportCSV = function(projectId) {
+            const project = AppData.projects.find(p => p.id === projectId);
+            if (project) {
+                generateCSV(project);
+            }
+        };
+
+        window.initDashboardCharts = function() {
+            // Trend Chart
+            const trendCtx = document.getElementById('trendChart')?.getContext('2d');
+            if (trendCtx) {
+                new Chart(trendCtx, {
+                    type: 'line',
+                    data: {
+                        labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
+                        datasets: [{
+                            label: 'Estimate Value',
+                            data: [65000, 59000, 80000, 81000, 56000, 95000],
+                            borderColor: 'rgb(59, 130, 246)',
+                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                            tension: 0.4,
+                            fill: true
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                display: false
+                            }
+                        }
+                    }
+                });
+            }
+
+            // Cost Chart
+            const costCtx = document.getElementById('costChart')?.getContext('2d');
+            if (costCtx) {
+                new Chart(costCtx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Material', 'Labor', 'Fabrication', 'Overhead'],
+                        datasets: [{
+                            data: [45, 30, 15, 10],
+                            backgroundColor: [
+                                'rgba(59, 130, 246, 0.8)',
+                                'rgba(16, 185, 129, 0.8)',
+                                'rgba(245, 158, 11, 0.8)',
+                                'rgba(139, 92, 246, 0.8)'
+                            ],
+                            borderWidth: 0
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                position: 'bottom'
+                            }
+                        }
+                    }
+                });
+            }
+        };
+
+        window.showNotification = function(message, type) {
+            // Simple alert for demo - in production would use toast
+            alert(message);
+        };
+
+        // Initialize
+        initializeDummyData();
+        renderApp();
+    </script>
+</body>
+</html>
